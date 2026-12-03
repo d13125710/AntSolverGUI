@@ -40,9 +40,7 @@ CAntColonySystem::CAntColonySystem(Parameters &Par, MatrixArrayTypeInt *matrix)
     this->q0 =Par.q0;
 	this->m_r0 = Par.r0;
     this->tau0 = 0;
-	this->m_noAnts=25;
-	if(m_noNodes <= m_noAnts )
-		m_noAnts = m_noNodes -1;
+	// m_noAnts is already set by CAntSystem to the number of ants that really run
 
 	//m_r0 =0.1;// Par.r0;
 	//xi = 0.3;//Par.xi;
@@ -90,12 +88,10 @@ is updated by applying the global updating rule of Eq. (4)
  void CAntColonySystem::globalPheromoneDeposit()
 {
 	double delta = 1.0 / ((double)(m_BestAntToDate.getAntTourLength()));
-	for(size_t i=0;i<m_BestAntToDate.getAntsCityTour().size();i++) 
+	// the tour already ends with its start city, so every edge is (i-1 , i)
+	for(size_t i=1;i<m_BestAntToDate.getAntsCityTour().size();i++) 
 	{
-		if(i==0)
-			m_newPheromoneMatrix->add(m_noNodes-1, m_BestAntToDate.getCity(i) ,(m_r0*delta));
-		else
-			m_newPheromoneMatrix->add(m_BestAntToDate.getCity(i-1), m_BestAntToDate.getCity(i) , (m_r0*delta));
+		m_newPheromoneMatrix->add(m_BestAntToDate.getCity(i-1), m_BestAntToDate.getCity(i) , (m_r0*delta));
 	}
 
 /* weight * pheromones.get_evaporation_rate() * pheromone)
@@ -204,13 +200,16 @@ void CAntColonySystem::initSystem()
 	std::vector<size_t> randomPath = m_pLocalSearch->greedyPath(m_noNodes);
 	double dist=this->calculatePathLength(randomPath);
 	m_BestAntToDate.setAntsTour(randomPath);
+	// run the chosen local search on the starting tour and keep its result
 	if(m_LocalSearchOpt2)
 		m_pLocalSearch->opt2(m_BestAntToDate.getAntsCityTour());
 	else if(m_LocalSearchOpt3)
 		m_pLocalSearch->opt3(m_BestAntToDate.getAntsCityTour());
 	else if(m_LocalSearchGreed)
-		m_pLocalSearch->three_opt_first(randomPath , m_nnList);
-	m_BestAntToDate.setAntsTour(randomPath);
+		m_pLocalSearch->three_opt_first(m_BestAntToDate.getAntsCityTour() , m_nnList);
+	// make sure the tour is still closed (ends at its start city)
+	m_BestAntToDate.getAntsCityTour().resize(m_noNodes+1);
+	m_BestAntToDate.getAntsCityTour()[m_noNodes] = m_BestAntToDate.getAntsCityTour()[0];
 	m_BestAntToDate.setAntTourLength(this->calculateAntPathLength(m_BestAntToDate));
 	tau0 = 1.0/ ((double)m_noNodes * dist);
 	for (size_t  i=0; i<m_noNodes; i++)	
@@ -337,15 +336,12 @@ void CAntColonySystem::constructSolutions()
 	}
 	
 	for(size_t k = 0; k < m_Ants.size(); k++)
-		for(size_t i=0;i<m_Ants[k].getAntsCityTour().size();i++) 
+		for(size_t i=1;i<m_Ants[k].getAntsCityTour().size();i++) 
 		{
-			if(i==0)
-				m_newPheromoneMatrix->local_pheromone_update(m_noNodes-1, m_Ants[k].getAntsCityTour()[i] ,xi, tau0);
-			else 
-				m_newPheromoneMatrix->local_pheromone_update(m_Ants[k].getAntsCityTour()[i-1], m_Ants[k].getAntsCityTour()[i],xi , tau0 );
+			m_newPheromoneMatrix->local_pheromone_update(m_Ants[k].getAntsCityTour()[i-1], m_Ants[k].getAntsCityTour()[i],xi , tau0 );
 		}
 	
-	m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  (m_Ants.size()-1);
+	m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  m_Ants.size();
 	m_tourTime.stopTimer();
 	updateBestSoFarPath();
 }

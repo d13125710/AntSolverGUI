@@ -53,9 +53,14 @@ CAntSystem::CAntSystem(Parameters& Par, MatrixArrayTypeInt *distanceMatrix) :
 void CAntSystem::Create(Parameters& Par)
 {
 	this->m_noNodes = m_distanceMatrix->size();
-	if(Par.noAnts > m_noNodes)
-		Par.noAnts = (int) m_noNodes-1;
+	// each ant starts on a different city, so allow between 1 and m_noNodes ants
+	if(Par.noAnts < 1)
+		Par.noAnts = 1;
+	if((size_t)Par.noAnts > m_noNodes)
+		Par.noAnts = (int) m_noNodes;
 	this->m_noAnts = Par.noAnts;
+	m_pBestAntItt = 0;
+	m_pWorstAntItt = 0;
     this->m_alpha = Par.Alpha;
     this->m_beta = Par.Beta;
     this->m_rho = Par.rho;
@@ -69,12 +74,12 @@ void CAntSystem::Create(Parameters& Par)
 
 	m_pLocalSearch = new CLocalSearch(m_distanceMatrix);
  
-	m_heuristicMatrix= new std::vector<std::vector<double> >(m_noNodes , m_noNodes);
+	m_heuristicMatrix= new std::vector<std::vector<double> >(m_noNodes , std::vector<double>(m_noNodes));
 	m_newPheromoneMatrix = new PheroMatrix(m_noNodes,m_rho);
 
 
 	m_Ants.empty();
-	m_Ants.resize(m_noAnts-1);
+	m_Ants.resize(m_noAnts);
 	for(int i = 0; i < m_Ants.size(); i++)
 	{
 		CAnt newAnt(m_noNodes);
@@ -184,11 +189,12 @@ void CAntSystem::adjustPheremone(size_t antPos)
 //************************************
 long CAntSystem::distanceBetweenAnts( const CAnt &worseA, const CAnt &best)
 {
-	size_t   i, pos, pred;
+	size_t   i, pos;
 	unsigned int   distance=0;
 
 	std::vector<size_t> pos2(m_noNodes+1);
-	for ( i = 0 ; i < best.getNoNodes() ; i++ ) 
+	// index only the first m_noNodes cities: the last entry repeats the start city
+	for ( i = 0 ; i < m_noNodes ; i++ ) 
 	{
 		pos2[best.getCity(i)] = i;
 	}
@@ -198,33 +204,9 @@ long CAntSystem::distanceBetweenAnts( const CAnt &worseA, const CAnt &best)
 		size_t from = worseA.getCity(i-1);
 		pos = pos2[to];
 
-		size_t bestnextpos=-1;
-		size_t bestprevpos=-1;
-
-		if(pos+1 > m_noNodes)
-			pred = m_noNodes - 1;
-		else if(pos-1 < 0)
-		{
-			pred = 0;
-			bestnextpos = best.getCity(pred+1);
-			bestprevpos = best.getCity(m_noNodes - 1);
-		}
-		else if(pos == 0)
-		{
-			pred = 0;
-			bestnextpos = best.getCity(0);
-			bestprevpos = best.getCity(m_noNodes - 1);
-		}
-
-		else
-		{
-			pred = pos;
-			bestnextpos = best.getCity(pred+1);
-			bestprevpos = best.getCity(pred-1);
-
-		}
-
-	
+		// neighbours of city 'to' in the best tour (the tour is closed, so wrap at the start)
+		size_t bestnextpos = best.getCity(pos+1);
+		size_t bestprevpos = (pos == 0) ? best.getCity(m_noNodes - 1) : best.getCity(pos-1);
 
 		if (bestnextpos == from)
 			; /* do nothing, edge is common with a2 (best solution found so far) */
@@ -316,7 +298,7 @@ void CAntSystem::constructSolutions()
 		m_Ants[k].setAntCity(m_noNodes,tourstart);
 		m_Ants[k].setAntTourLength((int) this->calculatePathLength2(m_Ants[k].getAntsCityTour()));
 	}
-	m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  (m_Ants.size()-1);
+	m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  m_Ants.size();
 	m_tourTime.stopTimer();
 	updateBestSoFarPath();
 }
@@ -350,7 +332,9 @@ double CAntSystem::calculatePathLength(const std::vector<size_t> &currentPath) c
 		end = currentPath[i];
 		d += (*m_distanceMatrix)[start][end];	
 	}
-	d += (*m_distanceMatrix)[currentPath[m_noNodes-1]][currentPath[0]];
+	// only add the closing edge when the path does not already end at its start city
+	if(currentPath.size() == m_noNodes)
+		d += (*m_distanceMatrix)[currentPath[m_noNodes-1]][currentPath[0]];
 	return d;
 }
 double CAntSystem::calculatePathLength2(const std::vector<size_t> &currentPath) const
@@ -465,7 +449,7 @@ bool CAntSystem::updateBestSoFarPath()
 	if(m_pWorstAntItt->getAntTourLength() > m_WorstAntToDate.getAntTourLength())
 	{
 		m_WorstAntToDate = *m_pWorstAntItt;
-		std::string s =format("Worst Ant to date found  %f  @ %d",m_WorstAntToDate.getAntTourLength() ,m_iterations);
+		std::string s =format("Worst Ant to date found  %d  @ %d",m_WorstAntToDate.getAntTourLength() ,m_iterations);
 		static string c; c=s;
 		this->m_tourStats.extrainfo =s;
 		m_tourStats.worstTourToDate = m_WorstAntToDate.getAntsCityTour();

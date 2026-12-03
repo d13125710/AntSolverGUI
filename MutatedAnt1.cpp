@@ -22,7 +22,11 @@
 CMutatedAnt::CMutatedAnt(Parameters &Par, std::vector<std::vector<int> > *matrix)
 		: CAntSystem(Par , matrix) 
 {
-	m_Ants.resize(5);
+	// this algorithm always uses 5 ants (fewer on very small problems)
+	size_t antCount = (m_noNodes < 5) ? m_noNodes : 5;
+	m_Ants.resize(antCount);
+	for(size_t i = 0; i < m_Ants.size(); i++)
+		m_Ants[i] = CAnt(m_noNodes);
 	m_noAnts=m_Ants.size();
 	m_q0 = Par.q0;
 	m_weight = Par.EliteWeight;

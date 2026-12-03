@@ -63,11 +63,12 @@ CBestWorstAntSystem::CBestWorstAntSystem(Parameters& Par,MatrixArrayTypeInt *dis
 */
 void CBestWorstAntSystem::BWUpdate( const CAnt &worseA, const CAnt &best)
 {  
-	size_t   i, pos, pred;
+	size_t   i, pos;
 	unsigned int   distance=0;
 
 	std::vector<size_t> pos2(m_noNodes+1);
-	for ( i = 0 ; i < best.getNoNodes() ; i++ ) 
+	// index only the first m_noNodes cities: the last entry repeats the start city
+	for ( i = 0 ; i < m_noNodes ; i++ ) 
 	{
 		pos2[best.getCity(i)] = i;
 	}
@@ -77,31 +78,9 @@ void CBestWorstAntSystem::BWUpdate( const CAnt &worseA, const CAnt &best)
 		size_t from = worseA.getCity(i-1);
 		pos = pos2[to];
 
-		size_t bestnextpos=-1;
-		size_t bestprevpos=-1;
-
-		if(pos+1 > m_noNodes)
-			pred = m_noNodes - 1;
-		else if(pos-1 < 0)
-		{
-			pred = 0;
-			bestnextpos = best.getCity(0);
-			bestprevpos = best.getCity(m_noNodes - 1);
-		}
-		else if(pos == 0)
-		{
-			pred = 0;
-			bestnextpos = best.getCity(0);
-			bestprevpos = best.getCity(m_noNodes - 1);
-		}
-
-		else
-		{
-			pred = pos;
-			bestnextpos = best.getCity(pred+1);
-			bestprevpos = best.getCity(pred-1);
-
-		}
+		// neighbours of city 'to' in the best tour (the tour is closed, so wrap at the start)
+		size_t bestnextpos = best.getCity(pos+1);
+		size_t bestprevpos = (pos == 0) ? best.getCity(m_noNodes - 1) : best.getCity(pos-1);
 
 		if (bestnextpos == from)
 			; /* do nothing, edge is common with a2 (best solution found so far) */
@@ -172,12 +151,10 @@ void CBestWorstAntSystem::updatePheromes()
 	ASSERT(m_BestAntToDate.getNoNodes() == m_noNodes +1 );
 
 	double delta = 1.0 / ((double)(m_BestAntToDate.getAntTourLength()));
-	for(size_t i=0;i<m_BestAntToDate.getAntsCityTour().size();i++) 
+	// the tour already ends with its start city, so every edge is (i-1 , i)
+	for(size_t i=1;i<m_BestAntToDate.getAntsCityTour().size();i++) 
 	{
-		if(i==0)
-			m_newPheromoneMatrix->add(m_noNodes-1, m_BestAntToDate.getCity(i) ,(delta));
-		else
-			m_newPheromoneMatrix->add(m_BestAntToDate.getCity(i-1), m_BestAntToDate.getCity(i) , (delta));
+		m_newPheromoneMatrix->add(m_BestAntToDate.getCity(i-1), m_BestAntToDate.getCity(i) , (delta));
 	}
 	BWUpdate(*m_pWorstAntItt , m_BestAntToDate );
 

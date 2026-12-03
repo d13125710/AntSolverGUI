@@ -30,7 +30,9 @@ class CMutatedAnt :
 	void decisionRule(size_t k, size_t step);
 	virtual void evaporateAllPhero()
 	{
-		if (m_iterations % (m_noNodes/10) == 0)
+		// m_noNodes/10 is 0 on problems under 10 cities, so never take the modulo of 0
+		size_t period = (m_noNodes >= 10) ? (m_noNodes/10) : 1;
+		if (m_iterations % period == 0)
 		{
 			
 			for(size_t i =1;i<m_noNodes;i++)
@@ -76,10 +78,10 @@ public:
 		}
 		uniform_int_distribution<size_t> rndSelTrsh2(0,m_noNodes-1);
 		uniform_int_distribution<size_t> rndSelTrsh3(0,m_nnList[0].size()-1);
-		for(size_t k = 0; k < m_Ants.size()-2; k++)
+		for(size_t k = 0; k + 2 < m_Ants.size(); k++)
 		{
 			//caculate the mutation rate
-			double nm = (1. / m_noNodes+ .5/(2*m_noNodes *this->m_riterations));
+			double nm = (1. / m_noNodes+ .5/(2*m_noNodes *(double)(this->m_riterations > 0 ? this->m_riterations : 1)));
 			m_noMut=(int) (nm) == 0 ? 1 : (int)(m_noMut/nm);
 			
 			for(size_t i = 0; i < m_noMut; i++)
@@ -106,7 +108,7 @@ public:
 			m_pLocalSearch->three_opt_first(m_Ants[k].getAntsCityTour() , m_nnList);
 			m_Ants[k].setAntTourLength((int) this->calculatePathLength2(m_Ants[k].getAntsCityTour()));
 		}
-		m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  (m_Ants.size()-1);
+		m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  m_Ants.size();
 		m_tourTime.stopTimer();
 		updateBestSoFarPath();
 	//	m_tourStats.bestTourToDate = m_BestAntToDate.getAntsCityTour();
