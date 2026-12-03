@@ -316,7 +316,9 @@ void CAntColonySystem::constructSolutions()
 		for(size_t k = 0; k < m_Ants.size(); k++)
 		{
 			decisionRule(k,step, rndSelTrsh, m_ChoiceExplore);
-		//	localPheromoneUpdate(k,m_Ants[k].getCity(step));
+			// ACS local update straight after the move (Dorigo & Gambardella 1997), so the
+			// next ants see the reduced pheromone on this edge and spread out more
+			localPheromoneUpdate(k, step);
 		}
 	}
 
@@ -325,6 +327,8 @@ void CAntColonySystem::constructSolutions()
 		int tourstart=m_Ants[k].getCity(0);
 		m_Ants[k].setAntCity(m_noNodes,tourstart);
 		m_Ants[k].setAntTourLength((int)this->calculateAntPathLength(m_Ants[k]));
+		// local update of the closing edge back to the start city
+		localPheromoneUpdate(k, m_noNodes);
 	//	size_t idx1 = this->m_Ants[k].getCity(m_noNodes);
 	//	size_t idx2 = m_Ants[k].getCity(m_noNodes-1);
 
@@ -332,12 +336,7 @@ void CAntColonySystem::constructSolutions()
 	//	localPheromoneEndIndexUpdate(idx1, idx2);
 	}
 	
-	for(size_t k = 0; k < m_Ants.size(); k++)
-		for(size_t i=1;i<m_Ants[k].getAntsCityTour().size();i++) 
-		{
-			m_newPheromoneMatrix->local_pheromone_update(m_Ants[k].getAntsCityTour()[i-1], m_Ants[k].getAntsCityTour()[i],xi , tau0 );
-		}
-	
+
 	m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  m_Ants.size();
 	m_tourTime.stopTimer();
 	updateBestSoFarPath();
