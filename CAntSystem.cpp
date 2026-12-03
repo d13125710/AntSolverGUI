@@ -224,6 +224,50 @@ long CAntSystem::distanceBetweenAnts( const CAnt &worseA, const CAnt &best)
 }
 
 //************************************
+// Method:    rouletteSelect
+// FullName:  CAntSystem::rouletteSelect
+// Access:    protected 
+// Returns:   size_t  the next city for ant k
+// Parameter: size_t k  the ant
+// Parameter: size_t c  the ant's current city
+// Parameter: double x  random point in [0 , m_strength[m_noNodes]]
+// Definition: roulette wheel over the cumulative m_strength built from t_prob.
+//             Only unvisited cities with a non-zero probability can be picked. When every
+//             probability is zero (pheromone can underflow to 0 after many iterations of
+//             evaporation) the nearest unvisited city is used, so a tour never repeats a city.
+//************************************
+size_t CAntSystem::rouletteSelect(size_t k, size_t c, double x)
+{
+	double total = m_strength[m_noNodes];
+	if (total > 0.0 && total <= (std::numeric_limits<double>::max)())
+	{
+		size_t last = m_noNodes;
+		for (size_t y = 0; y < m_noNodes; y++)
+		{
+			if (t_prob[y] > 0.0 && !m_Ants[k].isCityVisited(y))
+			{
+				last = y;
+				if (x <= m_strength[y+1])
+					return y;
+			}
+		}
+		if (last < m_noNodes)	// rounding: x landed just above the final total
+			return last;
+	}
+	// fallback: nearest unvisited city
+	size_t best = m_noNodes;
+	int bestDistance = (std::numeric_limits<int>::max)();
+	for (size_t y = 0; y < m_noNodes; y++)
+	{
+		if (y != c && !m_Ants[k].isCityVisited(y) && (best == m_noNodes || (*m_distanceMatrix)[c][y] < bestDistance))
+		{
+			best = y;
+			bestDistance = (*m_distanceMatrix)[c][y];
+		}
+	}
+	return best;
+}
+//************************************
 // Method:    decisionRule
 // FullName:  CAntSystem::decisionRule
 // Access:    public 
@@ -257,10 +301,7 @@ void CAntSystem::decisionRule(size_t k, size_t step, normal_distribution<double>
 	
 //	double x = rndSelTrsh(g_rndTravel) * m_strength[m_noNodes];
 	double x = fRand(0, 1.0) * m_strength[m_noNodes];
-	size_t y = 0;
-	//while (  y !=m_strength.size() && !((m_strength[y] <= x) && (x <= m_strength[y+1])) )
-	while (!((m_strength[y] <= x) && (x <= m_strength[y+1])) )
-		y++;
+	size_t y = rouletteSelect(k, c, x);
 
 	m_Ants[k].setAntCity(step, y);
 	m_Ants[k].setCityVisited(y);

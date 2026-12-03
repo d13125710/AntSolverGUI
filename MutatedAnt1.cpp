@@ -60,11 +60,8 @@ void CMutatedAnt::decisionRule(size_t k, size_t step)
 		m_strength[z+1] = t_prob[z] + m_strength[z];
 	double x = fRand(0,1.0)  * m_strength[m_noNodes];
 
-	size_t j = 0;
-	while (!((m_strength[j] <= x) && (x <= m_strength[j+1])))
-		j++;
-
-	size_t randomDecision =j;
+	size_t randomDecision = rouletteSelect(k, c, x);
+	size_t j;
 
 	//find best neg
 	double maxHeuristic = -1;

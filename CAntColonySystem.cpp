@@ -259,11 +259,8 @@ void CAntColonySystem::decisionRule(size_t k, size_t step, uniform_real<double> 
 	//	double x = rndSelTrsh(eng) * m_strength[m_noNodes];
 		double x = fRand(0,1.0)  * m_strength[m_noNodes];
 		
-		int j = 0;
-		while (!((m_strength[j] <= x) && (x <= m_strength[j+1])))
-		  j++;
-		
-		size_t randomDecision =j;
+		size_t randomDecision = rouletteSelect(k, c, x);
+		int j;
 
 		//find best neg
 		double maxHeuristic = -1;
