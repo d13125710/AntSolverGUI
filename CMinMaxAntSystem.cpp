@@ -36,6 +36,9 @@ CMinMaxAntSystem::CMinMaxAntSystem(Parameters& Par , std::vector<std::vector<int
 	 m_restartBestAntTourLength =  (std::numeric_limits<int>::max)();
 	 m_lambda = Par.lambda ; // 0.05;
 	 m_resetAnt =false;
+	 m_restartIteration = 0;
+	 m_restartFoundBest = 0;
+	 m_updateGb = 25;
 }
  //************************************
  // Method:    nodeBranching
@@ -58,33 +61,41 @@ inline double CMinMaxAntSystem::nodeBranching(double l) const
 //************************************
 bool CMinMaxAntSystem::updateBestSoFarPath()
 {
-		if(!CAntSystem::updateBestSoFarPath())
-		{
+	// the base class tracks the best to date ant and the best since the last restart (m_RestartBestAnt)
+	int restartBestBefore = m_RestartBestAnt.getAntTourLength();
+	int bestBefore = m_BestAntToDate.getAntTourLength();
+	CAntSystem::updateBestSoFarPath();
 
-		}
-		//best in itteration
-		if (m_BestAntToDate.getAntTourLength() < m_restartBestAntTourLength)
-		{
-				
-			m_restartAntBestPath = m_pBestAntItt->getAntsCityTour();
-			m_restartBestAntTourLength = m_pBestAntItt->getAntTourLength(); calculatePathLength(m_restartAntBestPath);// m_bestSoFarPathlength;
-			irreationSinceLastBest =0;
-		}
-		else 
-		{
-		
-			//reset trails
-		//	m_bestIterationLength = m_BestAntToDate.getAntTourLength();
-			double branchingFactor = this->nodeBranching(m_lambda);
-			double p_x = exp(log(0.05) / m_noNodes);
-			m_trail_min = 1. * (1. - p_x) / (p_x * (double) ((this->m_noNodes + 1) / 2));
-			m_trail_max = 1. / ((m_rho) * m_BestAntToDate.getAntTourLength());
-			m_trail_0 = m_trail_max;
-			m_trail_min = m_trail_max * m_trail_min;
+	if (m_RestartBestAnt.getAntTourLength() < restartBestBefore)
+		m_restartFoundBest = m_iterations;
 
-		}
-		return true;
- }
+	// recompute the pheromone limits whenever a new best to date tour is found (as in ACOTSP)
+	if (m_BestAntToDate.getAntTourLength() < bestBefore)
+		setTrailLimits();
+	return true;
+}
+//************************************
+// Method:    setTrailLimits
+// FullName:  CMinMaxAntSystem::setTrailLimits
+// Access:    private 
+// Definition: tau_max = 1 / (rho * L_best). With local search tau_min follows Stuetzle & Hoos:
+//             it depends on the number of candidate cities an ant really chooses between
+//             (the nearest neighbour list), not on the number of cities. Using m_noNodes there
+//             made tau_min tens of times too small on big problems, so MMAS converged too early.
+//************************************
+void CMinMaxAntSystem::setTrailLimits()
+{
+	m_trail_max = 1. / ((m_rho) * m_BestAntToDate.getAntTourLength());
+	if (m_LocalSearchOpt2 || m_LocalSearchOpt3 || m_LocalSearchGreed)
+	{
+		double p_x = exp(log(0.05) / m_noNodes);
+		double candidates = (double)((m_nnList[0].size() + 1) / 2);
+		m_trail_min = m_trail_max * (1. - p_x) / (p_x * candidates);
+	}
+	else
+		m_trail_min = m_trail_max / (2. * m_noNodes);
+	m_trail_0 = m_trail_max;
+}
 //************************************
 // Method:    initPheromones
 // FullName:  CMinMaxAntSystem::initPheromones
@@ -104,10 +115,15 @@ void CMinMaxAntSystem::initSystem()
 	else if(m_LocalSearchGreed)
 		m_pLocalSearch->three_opt_first(m_BestAntToDate.getAntsCityTour() , m_nnList);
 					
+	// make sure the tour is still closed (ends at its start city)
+	m_BestAntToDate.getAntsCityTour().resize(m_noNodes+1);
+	m_BestAntToDate.getAntsCityTour()[m_noNodes] = m_BestAntToDate.getAntsCityTour()[0];
 	m_BestAntToDate.setAntTourLength(this->calculateAntPathLength(m_BestAntToDate));
-	m_trail_max = 1. / ((m_rho) * m_BestAntToDate.getAntTourLength());
-	m_trail_min = m_trail_max / (2. * m_noNodes);
+	setTrailLimits();
 	initPheromoneTrails(m_trail_max);
+	m_restartIteration = 0;
+	m_restartFoundBest = 0;
+	m_updateGb = 25;
 	m_tourStats.bestTourToDate = m_BestAntToDate.getAntsCityTour();
 	m_tourStats.bestTourToDateLenght = m_BestAntToDate.getAntTourLength();
 
@@ -193,25 +209,40 @@ void CMinMaxAntSystem::checkPheromoneLimits()
 void CMinMaxAntSystem::update()
 {
 	//end of ants walk
-	evaporateAllPhero();	
-	if (this->m_iterations % 25 == 0) //even
+	evaporateAllPhero();
+
+	// Which ant deposits pheromone (Stuetzle & Hoos / ACOTSP): the iteration best ant, except every
+	// m_updateGb iterations, when the best since the last restart (or, late in a long run, the best to
+	// date) ant deposits. With local search m_updateGb shrinks from 25 to 1 as the run since the last
+	// restart gets longer, which moves the search from exploration to exploitation.
+	if (this->m_iterations % m_updateGb)
+		globalUpdatePheromone(m_pBestAntItt->getAntsCityTour());
+	else if (m_updateGb == 1 && (m_iterations - m_restartFoundBest > 50))
+		globalUpdatePheromone(m_BestAntToDate.getAntsCityTour());
+	else
+		globalUpdatePheromone(m_RestartBestAnt.getAntsCityTour());
+
+	bool localSearch = m_LocalSearchOpt2 || m_LocalSearchOpt3 || m_LocalSearchGreed;
+	if (localSearch)
 	{
-		globalUpdatePheromone(m_BestAntToDate.getAntsCityTour());  //best to date for even
-	} 
-	else //odd
-	{
-	    if(m_resetAnt)
-		{
-			globalUpdatePheromone(m_restartAntBestPath);
-			m_resetAnt = false;
-		}
-	    else
-		{
-			globalUpdatePheromone(m_pBestAntItt->getAntsCityTour());
-		}
+		unsigned long sinceRestart = m_iterations - m_restartIteration;
+		if (sinceRestart < 25)
+			m_updateGb = 25;
+		else if (sinceRestart < 75)
+			m_updateGb = 5;
+		else if (sinceRestart < 125)
+			m_updateGb = 3;
+		else if (sinceRestart < 250)
+			m_updateGb = 2;
+		else
+			m_updateGb = 1;
 	}
-				
-	if ( irreationSinceLastBest > 150) 	//if (irreationSinceLastBest > 100) 
+	else
+		m_updateGb = 25;
+
+	// restart the pheromone trails when the search has converged and stopped improving
+	unsigned long noImprovementLimit = localSearch ? 250 : 150;
+	if ( m_iterations - m_restartFoundBest > noImprovementLimit )
 	{
 		double branchingFactor = nodeBranching(m_lambda);
 		double  branch_fac = 1.00001;
@@ -219,14 +250,13 @@ void CMinMaxAntSystem::update()
 		{
 			m_RestartBestAnt.setAntTourLength( (std::numeric_limits<int>::max)());
 			initPheromoneTrails(m_trail_max);
-			m_resetAnt = true;
+			m_restartIteration = m_iterations;
+			m_restartFoundBest = m_iterations;
 			irreationSinceLastBest =0;
 		}
-
 	}
 	checkPheromoneLimits();
 	calculateHeuristicMatrix();
-   
 }
 //************************************
 // Method:    ~CMinMaxAntSystem
