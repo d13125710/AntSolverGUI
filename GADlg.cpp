@@ -338,12 +338,24 @@ void CTwoOptDlg::OpenTestProblem()
 		m_lasttour.bestTourToDate.clear();
 		CString fileEx = fileDlg.GetFileExt();
 		m_fileReader.Init(path_str);
-		if(fileEx== "tsp")
-			m_fileReader.Read();
-		if(fileEx == "txt")
-			m_fileReader.ReadPoint();
+		bool loaded = false;
+		if(fileEx.CompareNoCase("tsp") == 0)
+			loaded = m_fileReader.Read();
+		else if(fileEx.CompareNoCase("txt") == 0)
+			loaded = m_fileReader.ReadPoint();
 
 		CoordsMatrix_ = m_fileReader.CopyCoordsMatrix();
+
+		if(!loaded)
+		{
+			// nothing usable was read, so do not let the user run an algorithm on it
+			GetDlgItem(IDC_RUN2)->EnableWindow(FALSE);
+			GetDlgItem(IDC_RUN)->EnableWindow(FALSE);
+			RedrawWindow( 0, 0, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ERASE );
+			AfxMessageBox("Could not load this file. AntSolver needs a TSPLIB file with city coordinates "
+				"(EUC_2D, CEIL_2D, ATT or GEO) and at least 3 cities. EXPLICIT distance matrices are not supported.");
+			return;
+		}
 
 		MinX= m_fileReader.minx;
 		MinY =  m_fileReader.miny;
@@ -500,7 +512,7 @@ LRESULT CTwoOptDlg::UpdateDisplay(WPARAM, LPARAM lParam  )
 	
 	
 		//IDC_WORSTANT
-		y = make_string() << "worst itteration: " << tour->worstTourLenghtItter;
+		y = make_string() << "worst this iteration: " << tour->worstTourLenghtItter;
 		GetDlgItem(IDC_WORSTANT)->SetWindowText(y.c_str());
 
 		y = make_string() << "average tour: " << tour->mean;
@@ -533,6 +545,8 @@ LRESULT CTwoOptDlg::UpdateDisplay(WPARAM, LPARAM lParam  )
 	GetDlgItem(IDC_RUNNINGTIME)->SetWindowText(s.c_str());
 
 	m_cProgress.StepIt();
+	// the observer posted a heap copy of the tour for us
+	delete tour;
 	return 0;
 }
 

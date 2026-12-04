@@ -86,7 +86,15 @@ double CTSPLIBFileReader::ShowSolution()
 				Read = true;
 		}
 		m_solutionFile.close();	
-		int start, end;
+		// need a tour of at least 2 cities, all of them inside the loaded problem
+		if(strVector.size() < 2)
+			return 0;
+		for(size_t  i = 0; i < strVector.size() ; i++)
+		{
+			if(strVector[i] < 0 || strVector[i] >= (int)m_theMatrix.size())
+				return 0;
+		}
+		int start = 0, end = 0;
 
 		for(size_t  i = 1; i < strVector.size() ; i++)
 		{
@@ -103,6 +111,24 @@ double CTSPLIBFileReader::ShowSolution()
 	return distance;
 }
 
+// remove leading and trailing spaces, tabs and carriage returns
+static std::string trimToken(const std::string &str)
+{
+	const char *ws = " \t\r\n";
+	std::string::size_type first = str.find_first_not_of(ws);
+	if(first == std::string::npos)
+		return std::string();
+	std::string::size_type last = str.find_last_not_of(ws);
+	return str.substr(first, last - first + 1);
+}
+
+//************************************
+// Method:    Read
+// FullName:  CTSPLIBFileReader::Read
+// Access:    public 
+// Returns:   bool  false if the file could not be read or is a format we do not support
+// Qualifier:
+//************************************
 bool CTSPLIBFileReader::Read()
 {
 	bool status = true;
@@ -113,20 +139,31 @@ bool CTSPLIBFileReader::Read()
 	miny=(std::numeric_limits<int>::max)();
 	maxy=-1;
 
+	if(!m_inFileStream.is_open())
+		return false;
 
-
-	if(m_inFileStream.is_open())
+	m_inFileStream.setf(ios::skipws);
+	while(!m_inFileStream.eof() && m_inFileStream.good())
 	{
-		m_inFileStream.setf(ios::skipws);
-		while(!m_inFileStream.eof() && m_inFileStream.good())
+		//we need to read up to the newline
+		getline(m_inFileStream , m_sInput , '\n');
+		m_sInput = trimToken(m_sInput);
+		if(m_sInput.empty())
+			continue;
+		if(m_sInput == "EOF")
+			break;
+
+		// a line starting with a letter is a keyword, which ends the coordinate section
+		if(ReadCoords && isalpha((unsigned char)m_sInput[0]))
+			ReadCoords = false;
+
+		if(ReadCoords)
 		{
-			//we need to read up to the newline
-			getline(m_inFileStream , m_sInput , '\n');
-			if(ReadCoords)
+			//split up the input into tokens of white spaces
+			Tk ti(m_sInput.c_str() , TokenFinder(" ")); // find white spaces
+			Coords cd;
+			try
 			{
-				//split up the input into tokens of whit spaces
-				Tk ti(m_sInput.c_str() , TokenFinder(" ")); // find white spaces
-				Coords cd;
 				while( ti++ != Tk()) // skip the first as format in "place" , distance , distance , dont need the first
 				{
 					//convert the string to a double
@@ -142,42 +179,69 @@ bool CTSPLIBFileReader::Read()
 					if ( cd.y > maxy ) maxy = static_cast<int>(cd.y);
 					if ( cd.x < minx ) minx = static_cast<int>(cd.x);
 					if ( cd.y < miny ) miny = static_cast<int>(cd.y);	
-
 				}
 			}
-			//start of the COORDS in the TSP format , so read the coords from here....
-			std::size_t found = m_sInput.find("EDGE_WEIGHT_TYPE");
-	
-			if(found!=std::string::npos)
+			catch (const std::exception &)
 			{
-				//find the type ..
-				Tk ti1(m_sInput.c_str() , TokenFinder(":")); // find white spaces
-				ti1++;
-				if(*ti1 == "EUC_2D")
-					p_mDistanceCalculator =new CRoundDistance();
-					//round_distance
-				else if(*ti1 == "CEIL_2D")
-					p_mDistanceCalculator = new CEuclidianDistance();
-					//calculateEuclidianDistance
-				else if(*ti1 == "GEO")//geo_distance
-					p_mDistanceCalculator = new CGeoDistance();
-				else if(*ti1 == "ATT")//att_distance
-					p_mDistanceCalculator = new CAttDistance();
-				else
-					p_mDistanceCalculator = new CEuclidianDistance();
+				// a line that is not "id x y" means the file is not in a format we can read
+				status = false;
+				break;
 			}
-			if(m_sInput == "NODE_COORD_SECTION" || m_sInput == "EDGE_WEIGHT_SECTION")
-				ReadCoords = true;
+			continue;
 		}
-		calculateDistanceMatrix();
 
-		delete p_mDistanceCalculator;
-		p_mDistanceCalculator=0;
-		m_inFileStream.close();
+		std::size_t found = m_sInput.find("EDGE_WEIGHT_TYPE");
+		if(found!=std::string::npos)
+		{
+			//find the type ..
+			std::string type;
+			std::size_t colon = m_sInput.find(':');
+			if(colon != std::string::npos)
+				type = trimToken(m_sInput.substr(colon + 1));
+
+			delete p_mDistanceCalculator;
+			p_mDistanceCalculator = 0;
+			if(type == "EUC_2D")
+				p_mDistanceCalculator =new CRoundDistance();
+			else if(type == "CEIL_2D")
+				p_mDistanceCalculator = new CCeilDistance();
+			else if(type == "GEO")//geo_distance
+				p_mDistanceCalculator = new CGeoDistance();
+			else if(type == "ATT")//att_distance
+				p_mDistanceCalculator = new CAttDistance();
+			else if(type == "EXPLICIT")
+			{
+				// explicit distance matrices (e.g. bayg29, brg180) have no city coordinates to draw
+				status = false;
+				break;
+			}
+			else
+				p_mDistanceCalculator = new CEuclidianDistance();
+		}
+		//start of the COORDS in the TSP format , so read the coords from here....
+		if(m_sInput == "NODE_COORD_SECTION")
+			ReadCoords = true;
 	}
 
-	return status;
+	if(status && p_mDistanceCalculator == 0)
+		p_mDistanceCalculator = new CEuclidianDistance();
+	// a tour needs at least 3 cities
+	if(m_coordsVector.size() < 3)
+		status = false;
 
+	if(status)
+		calculateDistanceMatrix();
+	else
+	{
+		m_coordsVector.clear();
+		m_theMatrix.clear();
+	}
+
+	delete p_mDistanceCalculator;
+	p_mDistanceCalculator=0;
+	m_inFileStream.close();
+
+	return status;
 }
 
 bool CTSPLIBFileReader::ReadPoint()
@@ -201,35 +265,58 @@ bool CTSPLIBFileReader::ReadPoint()
 			getline(m_inFileStream , m_sInput , '\n');
 	
 			//split up the input into tokens of whit spaces
+			m_sInput = trimToken(m_sInput);
+			if(m_sInput.empty())
+				continue;
 			Tk ti(m_sInput.c_str() , TokenFinder(" ")); // find white spaces
 			Coords cd;
-			while( ti != Tk()) // skip the first as format in "place" , distance , distance , dont need the first
+			try
 			{
-				//convert the string to a double
-				cd.x = std::stod (*ti,&sz);
-				++ti; //get the next token
-				cd.y = std::stod (*ti,&sz);
-				//add the struct to the vector to to be stored
-				m_coordsVector.push_back(cd);
-				++ti;
+				while( ti != Tk()) // skip the first as format in "place" , distance , distance , dont need the first
+				{
+					//convert the string to a double
+					cd.x = std::stod (*ti,&sz);
+					++ti; //get the next token
+					cd.y = std::stod (*ti,&sz);
+					//add the struct to the vector to to be stored
+					m_coordsVector.push_back(cd);
+					++ti;
 
-				// Get node extremities
-				if ( cd.x > maxx ) maxx = static_cast<int>(cd.x);
-				if ( cd.y > maxy ) maxy = static_cast<int>(cd.y);
-				if ( cd.x < minx ) minx = static_cast<int>(cd.x);
-				if ( cd.y < miny ) miny = static_cast<int>(cd.y);	
+					// Get node extremities
+					if ( cd.x > maxx ) maxx = static_cast<int>(cd.x);
+					if ( cd.y > maxy ) maxy = static_cast<int>(cd.y);
+					if ( cd.x < minx ) minx = static_cast<int>(cd.x);
+					if ( cd.y < miny ) miny = static_cast<int>(cd.y);	
+				}
 			}
-		   	p_mDistanceCalculator = new CEuclidianDistance();
+			catch (const std::exception &)
+			{
+				// not a line of "x y" numbers
+				status = false;
+				break;
+			}
 		}
-		calculateDistanceMatrix();
+		// a tour needs at least 3 cities
+		if(m_coordsVector.size() < 3)
+			status = false;
+		if(status)
+		{
+			p_mDistanceCalculator = new CEuclidianDistance();
+			calculateDistanceMatrix();
+		}
+		else
+		{
+			m_coordsVector.clear();
+			m_theMatrix.clear();
+		}
 
 		delete p_mDistanceCalculator;
 		p_mDistanceCalculator=0;
 		m_inFileStream.close();
 		
 	}
-
-
+	else
+		status = false;
 
 	return status;
 

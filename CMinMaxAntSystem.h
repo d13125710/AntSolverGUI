@@ -42,6 +42,10 @@ private:
 	bool m_resetAnt;
 	double m_restartBestAntTourLength;
 	std::vector<size_t> m_restartAntBestPath;
+	unsigned long m_restartIteration;	// iteration of the last pheromone restart
+	unsigned long m_restartFoundBest;	// iteration the best since the last restart was found
+	unsigned long m_updateGb;			// every m_updateGb iterations a best so far ant deposits
+	void setTrailLimits();
 
 private:
 

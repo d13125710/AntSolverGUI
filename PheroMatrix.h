@@ -38,12 +38,12 @@ public:
 			return matrix_;
 	}
 	PheroMatrix(size_t size, double evaporation_rate, double initial_pheromone){
-		matrix_ = new MatrixArrayTypeDouble(size , size);
+		matrix_ = new MatrixArrayTypeDouble(size , std::vector<double>(size));
 		evaporation_rate_ = evaporation_rate;
 		initial_pheromone_ = initial_pheromone;
 	}
 	PheroMatrix(size_t size, double evaporation_rate){
-		matrix_ = new MatrixArrayTypeDouble(size , size);
+		matrix_ = new MatrixArrayTypeDouble(size , std::vector<double>(size));
 		evaporation_rate_ = evaporation_rate;
 		initial_pheromone_ = (double) 1/size;
 		for (size_t i=0;i<matrix_->size();i++)	{
@@ -153,8 +153,7 @@ public:
 		avg_trail /= (double) noNodes;
 		return avg_trail;
 	}
-	double evaporateAntPath(std::vector<size_t> &AntPath){
-		double avg_trail=0.0;
+	void evaporateAntPath(std::vector<size_t> &AntPath){
 		size_t noNodes =  AntPath.size();
 		for ( size_t i = 1 ; i < noNodes ; i++ ){
 			size_t to = AntPath[i]; 
@@ -165,6 +164,7 @@ public:
 	}
 	void local_pheromone_update(size_t v, size_t  w , double xi_ , double initial_pheromone_ ) {
 		(*matrix_)[v][w] = (1 - xi_) * (*matrix_)[v][w] + xi_ * initial_pheromone_;
+		(*matrix_)[w][v] = (*matrix_)[v][w];
 	}
 	void evaporateACS(unsigned int v, unsigned int w , double evaporation_rate_) {
 		(*matrix_)[v][w] *= 1 - evaporation_rate_;

@@ -28,15 +28,15 @@ class CAnt
     int tourLength;
    
 public:
-	CAnt::CAnt(size_t n)
+	CAnt(size_t n)
 		: m_antTour(n+1) , m_visted(n) , tourLength(0)
 	{
 		tourLength = 0;
 	}
-	CAnt::~CAnt(void)
+	~CAnt(void)
 	{
 	}
-	CAnt(){}
+	CAnt() : tourLength(0) {}
 	//************************************
 	// Method:    getAntTourLength
 	// FullName:  CAnt::getAntTourLength

@@ -53,9 +53,14 @@ CAntSystem::CAntSystem(Parameters& Par, MatrixArrayTypeInt *distanceMatrix) :
 void CAntSystem::Create(Parameters& Par)
 {
 	this->m_noNodes = m_distanceMatrix->size();
-	if(Par.noAnts > m_noNodes)
-		Par.noAnts = (int) m_noNodes-1;
+	// each ant starts on a different city, so allow between 1 and m_noNodes ants
+	if(Par.noAnts < 1)
+		Par.noAnts = 1;
+	if((size_t)Par.noAnts > m_noNodes)
+		Par.noAnts = (int) m_noNodes;
 	this->m_noAnts = Par.noAnts;
+	m_pBestAntItt = 0;
+	m_pWorstAntItt = 0;
     this->m_alpha = Par.Alpha;
     this->m_beta = Par.Beta;
     this->m_rho = Par.rho;
@@ -69,12 +74,12 @@ void CAntSystem::Create(Parameters& Par)
 
 	m_pLocalSearch = new CLocalSearch(m_distanceMatrix);
  
-	m_heuristicMatrix= new std::vector<std::vector<double> >(m_noNodes , m_noNodes);
+	m_heuristicMatrix= new std::vector<std::vector<double> >(m_noNodes , std::vector<double>(m_noNodes));
 	m_newPheromoneMatrix = new PheroMatrix(m_noNodes,m_rho);
 
 
 	m_Ants.empty();
-	m_Ants.resize(m_noAnts-1);
+	m_Ants.resize(m_noAnts);
 	for(int i = 0; i < m_Ants.size(); i++)
 	{
 		CAnt newAnt(m_noNodes);
@@ -184,11 +189,12 @@ void CAntSystem::adjustPheremone(size_t antPos)
 //************************************
 long CAntSystem::distanceBetweenAnts( const CAnt &worseA, const CAnt &best)
 {
-	size_t   i, pos, pred;
+	size_t   i, pos;
 	unsigned int   distance=0;
 
 	std::vector<size_t> pos2(m_noNodes+1);
-	for ( i = 0 ; i < best.getNoNodes() ; i++ ) 
+	// index only the first m_noNodes cities: the last entry repeats the start city
+	for ( i = 0 ; i < m_noNodes ; i++ ) 
 	{
 		pos2[best.getCity(i)] = i;
 	}
@@ -198,33 +204,9 @@ long CAntSystem::distanceBetweenAnts( const CAnt &worseA, const CAnt &best)
 		size_t from = worseA.getCity(i-1);
 		pos = pos2[to];
 
-		size_t bestnextpos=-1;
-		size_t bestprevpos=-1;
-
-		if(pos+1 > m_noNodes)
-			pred = m_noNodes - 1;
-		else if(pos-1 < 0)
-		{
-			pred = 0;
-			bestnextpos = best.getCity(pred+1);
-			bestprevpos = best.getCity(m_noNodes - 1);
-		}
-		else if(pos == 0)
-		{
-			pred = 0;
-			bestnextpos = best.getCity(0);
-			bestprevpos = best.getCity(m_noNodes - 1);
-		}
-
-		else
-		{
-			pred = pos;
-			bestnextpos = best.getCity(pred+1);
-			bestprevpos = best.getCity(pred-1);
-
-		}
-
-	
+		// neighbours of city 'to' in the best tour (the tour is closed, so wrap at the start)
+		size_t bestnextpos = best.getCity(pos+1);
+		size_t bestprevpos = (pos == 0) ? best.getCity(m_noNodes - 1) : best.getCity(pos-1);
 
 		if (bestnextpos == from)
 			; /* do nothing, edge is common with a2 (best solution found so far) */
@@ -241,6 +223,50 @@ long CAntSystem::distanceBetweenAnts( const CAnt &worseA, const CAnt &best)
 	return distance;
 }
 
+//************************************
+// Method:    rouletteSelect
+// FullName:  CAntSystem::rouletteSelect
+// Access:    protected 
+// Returns:   size_t  the next city for ant k
+// Parameter: size_t k  the ant
+// Parameter: size_t c  the ant's current city
+// Parameter: double x  random point in [0 , m_strength[m_noNodes]]
+// Definition: roulette wheel over the cumulative m_strength built from t_prob.
+//             Only unvisited cities with a non-zero probability can be picked. When every
+//             probability is zero (pheromone can underflow to 0 after many iterations of
+//             evaporation) the nearest unvisited city is used, so a tour never repeats a city.
+//************************************
+size_t CAntSystem::rouletteSelect(size_t k, size_t c, double x)
+{
+	double total = m_strength[m_noNodes];
+	if (total > 0.0 && total <= (std::numeric_limits<double>::max)())
+	{
+		size_t last = m_noNodes;
+		for (size_t y = 0; y < m_noNodes; y++)
+		{
+			if (t_prob[y] > 0.0 && !m_Ants[k].isCityVisited(y))
+			{
+				last = y;
+				if (x <= m_strength[y+1])
+					return y;
+			}
+		}
+		if (last < m_noNodes)	// rounding: x landed just above the final total
+			return last;
+	}
+	// fallback: nearest unvisited city
+	size_t best = m_noNodes;
+	int bestDistance = (std::numeric_limits<int>::max)();
+	for (size_t y = 0; y < m_noNodes; y++)
+	{
+		if (y != c && !m_Ants[k].isCityVisited(y) && (best == m_noNodes || (*m_distanceMatrix)[c][y] < bestDistance))
+		{
+			best = y;
+			bestDistance = (*m_distanceMatrix)[c][y];
+		}
+	}
+	return best;
+}
 //************************************
 // Method:    decisionRule
 // FullName:  CAntSystem::decisionRule
@@ -275,10 +301,7 @@ void CAntSystem::decisionRule(size_t k, size_t step, normal_distribution<double>
 	
 //	double x = rndSelTrsh(g_rndTravel) * m_strength[m_noNodes];
 	double x = fRand(0, 1.0) * m_strength[m_noNodes];
-	size_t y = 0;
-	//while (  y !=m_strength.size() && !((m_strength[y] <= x) && (x <= m_strength[y+1])) )
-	while (!((m_strength[y] <= x) && (x <= m_strength[y+1])) )
-		y++;
+	size_t y = rouletteSelect(k, c, x);
 
 	m_Ants[k].setAntCity(step, y);
 	m_Ants[k].setCityVisited(y);
@@ -316,7 +339,7 @@ void CAntSystem::constructSolutions()
 		m_Ants[k].setAntCity(m_noNodes,tourstart);
 		m_Ants[k].setAntTourLength((int) this->calculatePathLength2(m_Ants[k].getAntsCityTour()));
 	}
-	m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  (m_Ants.size()-1);
+	m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  m_Ants.size();
 	m_tourTime.stopTimer();
 	updateBestSoFarPath();
 }
@@ -350,7 +373,9 @@ double CAntSystem::calculatePathLength(const std::vector<size_t> &currentPath) c
 		end = currentPath[i];
 		d += (*m_distanceMatrix)[start][end];	
 	}
-	d += (*m_distanceMatrix)[currentPath[m_noNodes-1]][currentPath[0]];
+	// only add the closing edge when the path does not already end at its start city
+	if(currentPath.size() == m_noNodes)
+		d += (*m_distanceMatrix)[currentPath[m_noNodes-1]][currentPath[0]];
 	return d;
 }
 double CAntSystem::calculatePathLength2(const std::vector<size_t> &currentPath) const
@@ -465,7 +490,7 @@ bool CAntSystem::updateBestSoFarPath()
 	if(m_pWorstAntItt->getAntTourLength() > m_WorstAntToDate.getAntTourLength())
 	{
 		m_WorstAntToDate = *m_pWorstAntItt;
-		std::string s =format("Worst Ant to date found  %f  @ %d",m_WorstAntToDate.getAntTourLength() ,m_iterations);
+		std::string s =format("Worst Ant to date found  %d  @ %d",m_WorstAntToDate.getAntTourLength() ,m_iterations);
 		static string c; c=s;
 		this->m_tourStats.extrainfo =s;
 		m_tourStats.worstTourToDate = m_WorstAntToDate.getAntsCityTour();

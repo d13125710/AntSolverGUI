@@ -87,10 +87,12 @@ void CGeneticSystem::initSystem()
 
 void CGeneticSystem::updateBestSoFarPath()
 {
-	double dist = m_ChromoPopulation[0].getDistance();
-	double irrdist = getBestPathLength();
-	if(dist > irrdist || firsttime == 1)
+	// best chromosome of this generation (getBestPathLength sorts the population)
+	double dist = getBestPathLength();
+	// only replace the best so far when this generation found a shorter tour
+	if(firsttime == 1 || dist < getBestPathLengthSofar())
 	{
+		  firsttime = 0;
 		  m_bestSoFarPath =  m_ChromoPopulation[0].getPath();
 		  m_tourStats.bestTourFounditter = m_iterations;
 		  m_tourStats.bestTourToDate = m_bestSoFarPath;

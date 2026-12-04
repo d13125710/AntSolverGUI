@@ -34,11 +34,18 @@ class MfcObserver:  public Observer
 public:
 	virtual void newBestTour( Tour &tour )
 	{
-		AfxGetMainWnd()->PostMessage(IDC_STATICFILENAME ,0, (LPARAM)&tour );
+		// the worker thread keeps changing 'tour', so post a copy that the GUI thread owns and deletes
+		Tour *copy = new Tour(tour);
+		CWnd *pWnd = AfxGetMainWnd();
+		if(!pWnd || !pWnd->PostMessage(IDC_STATICFILENAME ,0, (LPARAM)copy ))
+			delete copy;
 	}
 	virtual void finished( int i ) 
 	{
-		AfxGetMainWnd()->PostMessage(IDC_INCITTERATION ,0, (LPARAM)&i );
+		// 'i' is a local variable, so pass its value rather than its address
+		CWnd *pWnd = AfxGetMainWnd();
+		if(pWnd)
+			pWnd->PostMessage(IDC_INCITTERATION ,0, (LPARAM)i );
 	}
 
 

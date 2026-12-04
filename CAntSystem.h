@@ -120,6 +120,7 @@ protected:
 	virtual void evaporateAllPhero();
 	void adjustPheremone(size_t antPos);
 	void decisionRule(size_t k, size_t step, normal_distribution<double> &rndSelTrsh);
+	size_t rouletteSelect(size_t k, size_t c, double x);
 
 	void PopulateStats(std::vector<CAnt> &AntPaths);
 

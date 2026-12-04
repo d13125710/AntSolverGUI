@@ -173,14 +173,14 @@ public:
      * (SIDE)EFFECTS: elements at position i and j of the two arrays are swapped
      */
     {
-		size_t tmp;
-
-		tmp = v[i];
+		// keep the distance as a double: storing it in a size_t truncates it, and the
+		// "very large" value used to exclude a city from its own neighbour list overflows
+		double tmpDist = v[i];
 		v[i] = v[j];
-		v[j] = tmp;
-		tmp = v2[i];
+		v[j] = tmpDist;
+		size_t tmpIdx = v2[i];
 		v2[i] = v2[j];
-		v2[j] = static_cast<size_t>(tmp);
+		v2[j] = tmpIdx;
     }
 
     void sort2(double *v, size_t *v2, size_t left, size_t right)

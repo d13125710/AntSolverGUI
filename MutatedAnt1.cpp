@@ -22,7 +22,11 @@
 CMutatedAnt::CMutatedAnt(Parameters &Par, std::vector<std::vector<int> > *matrix)
 		: CAntSystem(Par , matrix) 
 {
-	m_Ants.resize(5);
+	// this algorithm always uses 5 ants (fewer on very small problems)
+	size_t antCount = (m_noNodes < 5) ? m_noNodes : 5;
+	m_Ants.resize(antCount);
+	for(size_t i = 0; i < m_Ants.size(); i++)
+		m_Ants[i] = CAnt(m_noNodes);
 	m_noAnts=m_Ants.size();
 	m_q0 = Par.q0;
 	m_weight = Par.EliteWeight;
@@ -56,11 +60,8 @@ void CMutatedAnt::decisionRule(size_t k, size_t step)
 		m_strength[z+1] = t_prob[z] + m_strength[z];
 	double x = fRand(0,1.0)  * m_strength[m_noNodes];
 
-	size_t j = 0;
-	while (!((m_strength[j] <= x) && (x <= m_strength[j+1])))
-		j++;
-
-	size_t randomDecision =j;
+	size_t randomDecision = rouletteSelect(k, c, x);
+	size_t j;
 
 	//find best neg
 	double maxHeuristic = -1;
