@@ -22,12 +22,18 @@
 CMutatedAnt::CMutatedAnt(Parameters &Par, std::vector<std::vector<int> > *matrix)
 		: CAntSystem(Par , matrix) 
 {
-	// this algorithm always uses 5 ants (fewer on very small problems)
-	size_t antCount = (m_noNodes < 5) ? m_noNodes : 5;
+	// this algorithm runs DEFAULT_AGENTS (10) agents each iteration, fewer on very small problems.
+	// It used to run 5; with 10 the colony samples twice as many mutated 3-opt tours per pheromone update.
+	size_t antCount = (m_noNodes < DEFAULT_AGENTS) ? m_noNodes : DEFAULT_AGENTS;
 	m_Ants.resize(antCount);
 	for(size_t i = 0; i < m_Ants.size(); i++)
 		m_Ants[i] = CAnt(m_noNodes);
 	m_noAnts=m_Ants.size();
+
+	// run the agents side by side, one per core
+	unsigned int cores = std::thread::hardware_concurrency();
+	m_noThreads = (cores == 0) ? 1 : cores;
+
 	m_q0 = Par.q0;
 	m_weight = Par.EliteWeight;
 	if(!Par.EliteWeight)
@@ -40,53 +46,118 @@ CMutatedAnt::CMutatedAnt(Parameters &Par, std::vector<std::vector<int> > *matrix
 
 }
 
+//************************************
+// Method:    runAgent
+// Build agent k's tour, mutate it (all but the last two agents), close it,
+// 3-opt it and store its length. Safe to run for several agents at once:
+// it only writes agent k and uses its own random generator and buffer.
+//************************************
+void CMutatedAnt::runAgent(size_t k, unsigned int seed)
+{
+	std::mt19937 rng(seed);
+	std::vector<double> prob(m_noNodes);
 
-void CMutatedAnt::decisionRule(size_t k, size_t step)
+	m_Ants[k].setAntCity(0,m_randomPath[k]);
+	m_Ants[k].setCityVisited(m_randomPath[k]);
+	for(size_t step = 1 ; step < m_noNodes; step++)
+	{
+		size_t next = decisionRule(k, step, rng, prob);
+		m_Ants[k].setAntCity(step, next);
+		m_Ants[k].setCityVisited(next);
+	}
+
+	if(k + 2 < m_Ants.size())
+	{
+		uniform_int_distribution<size_t> rndCity(0,m_noNodes-1);
+		//caculate the mutation rate
+		double nm = (1. / m_noNodes+ .5/(2*m_noNodes *(double)(this->m_riterations > 0 ? this->m_riterations : 1)));
+		int noMut = ((int)(nm) == 0) ? 1 : (int)(m_noMut/nm);
+		for(int i = 0; i < noMut; i++)
+		{
+			size_t idx1 = rndCity(rng);
+			size_t idx2 = rndCity(rng);
+			size_t swap = m_Ants[k].getCity(idx1);
+			size_t swap2 = m_Ants[k].getCity(idx2);
+			m_Ants[k].setAntCity(idx2,swap);
+			m_Ants[k].setAntCity(idx1,swap2);
+		}
+	}
+
+	size_t tourstart=m_Ants[k].getCity(0);
+	m_Ants[k].setAntCity(m_noNodes,tourstart);
+	m_pLocalSearch->three_opt_first(m_Ants[k].getAntsCityTour() , m_nnList);
+	m_Ants[k].setAntTourLength((int) this->calculatePathLength2(m_Ants[k].getAntsCityTour()));
+}
+
+//************************************
+// Method:    decisionRule
+// With probability q0 take the unvisited city with the best heuristic value,
+// otherwise pick one by roulette on the heuristic values. Returns the city.
+//************************************
+size_t CMutatedAnt::decisionRule(size_t k, size_t step, std::mt19937 &rng, std::vector<double> &prob)
 {
 	size_t c = m_Ants[k].getCity(step-1); 
-	double sum_prob =0;
+	const std::vector<double> &heuristic = (*m_heuristicMatrix)[c];
+	uniform_real_distribution<double> rnd01(0.0, 1.0);
 
+	if(rnd01(rng) < m_q0)
+	{
+		//find best neighbour
+		double maxHeuristic = -1;
+		size_t maxHeuristicIdx = m_noNodes;
+		for(size_t j = 0; j < m_noNodes; j++)
+		{
+			if(!m_Ants[k].isCityVisited(j) && maxHeuristic < heuristic[j])
+			{
+				maxHeuristic = heuristic[j];
+				maxHeuristicIdx = j;
+			}
+		}
+		if(maxHeuristicIdx < m_noNodes)
+			return maxHeuristicIdx;
+	}
+
+	// roulette over the unvisited cities
+	double sum_prob = 0;
+	size_t last = m_noNodes;
 	for (size_t i=0; i<m_noNodes; i++) 
 	{
-		t_prob[i] = 0.0;
-		m_strength[i] = 0; 	
-		if (m_Ants[k].isCityVisited(i) == false )	
+		prob[i] = 0.0;
+		if (!m_Ants[k].isCityVisited(i))
 		{
-			t_prob[i]= (*m_heuristicMatrix)[c][i];
-			sum_prob +=t_prob[i];
+			prob[i] = heuristic[i];
+			sum_prob += prob[i];
+			last = i;
 		}
 	}
-	for (size_t z =0; z < m_noNodes; z++)
-		m_strength[z+1] = t_prob[z] + m_strength[z];
-	double x = fRand(0,1.0)  * m_strength[m_noNodes];
-
-	size_t randomDecision = rouletteSelect(k, c, x);
-	size_t j;
-
-	//find best neg
-	double maxHeuristic = -1;
-	size_t maxHeuristicIdx = 0;
-	for(j = 0; j < m_noNodes; j++)
+	if(sum_prob > 0.0 && sum_prob <= (std::numeric_limits<double>::max)())
 	{
-		double choice = (*m_heuristicMatrix)[c][j];
-		if(maxHeuristic < choice && !(m_Ants[k].isCityVisited(j))) //&& c!=j)
+		double x = rnd01(rng) * sum_prob;
+		double running = 0;
+		for (size_t i=0; i<m_noNodes; i++)
 		{
-			maxHeuristic = choice;
-			maxHeuristicIdx = j;
+			if(prob[i] > 0.0)
+			{
+				running += prob[i];
+				if(x <= running)
+					return i;
+			}
+		}
+		return last;
+	}
+
+	// every weight underflowed to zero: take the nearest unvisited city
+	size_t best = last;
+	int bestDistance = (std::numeric_limits<int>::max)();
+	for (size_t y = 0; y < m_noNodes; y++)
+	{
+		if (!m_Ants[k].isCityVisited(y) && (*m_distanceMatrix)[c][y] < bestDistance)
+		{
+			best = y;
+			bestDistance = (*m_distanceMatrix)[c][y];
 		}
 	}
-	x=fRand(0,1.0);//choiceE(eng);
-
-	if(x < m_q0)  
-	{
-		m_Ants[k].setAntCity(step, maxHeuristicIdx);
-		m_Ants[k].setCityVisited(maxHeuristicIdx);
-	}
-	else //if exploitation
-	{
-		m_Ants[k].setAntCity(step, randomDecision);
-		m_Ants[k].setCityVisited(randomDecision);
-	}
+	return best;
 }
 
 

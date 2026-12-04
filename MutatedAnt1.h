@@ -17,6 +17,7 @@
 #include "StdAfx.h"
 #pragma once
 #include "cantsystem.h"
+#include <thread>
 class CMutatedAnt :
 	public CAntSystem
 {
@@ -27,7 +28,10 @@ class CMutatedAnt :
 
 	int m_riterations;
 	
-	void decisionRule(size_t k, size_t step);
+	size_t m_noThreads;	// worker threads used to run the agents
+
+	size_t decisionRule(size_t k, size_t step, std::mt19937 &rng, std::vector<double> &prob);
+	void runAgent(size_t k, unsigned int seed);
 	virtual void evaporateAllPhero()
 	{
 		// m_noNodes/10 is 0 on problems under 10 cities, so never take the modulo of 0
@@ -66,53 +70,38 @@ public:
 	{
 		m_tourTime.startTimer();
 		initAnts();
-		for (size_t k = 0; k < m_Ants.size(); k++ )
+		// one seed per agent, drawn from the colony's generator, so a run gives the
+		// same tours whatever the number of worker threads
+		std::vector<unsigned int> seeds(m_Ants.size());
+		for (size_t k = 0; k < m_Ants.size(); k++)
+			seeds[k] = static_cast<unsigned int>(g_rndTravel());
+
+		// the agents only read the shared heuristic matrix, distance matrix and
+		// candidate lists, so each one builds, mutates and 3-opts its tour on its own thread
+		size_t workers = (std::min)(m_noThreads, m_Ants.size());
+		if (workers <= 1)
 		{
-			m_Ants[k].setAntCity(0,m_randomPath[k]);
-			m_Ants[k].setCityVisited(m_randomPath[k]);
+			for (size_t k = 0; k < m_Ants.size(); k++)
+				runAgent(k, seeds[k]);
 		}
-		for(size_t step = 1 ; step < m_noNodes; step++)
+		else
 		{
-			for(size_t k = 0; k < m_Ants.size(); k++)
-				decisionRule(k,step);
-		}
-		uniform_int_distribution<size_t> rndSelTrsh2(0,m_noNodes-1);
-		uniform_int_distribution<size_t> rndSelTrsh3(0,m_nnList[0].size()-1);
-		for(size_t k = 0; k + 2 < m_Ants.size(); k++)
-		{
-			//caculate the mutation rate
-			double nm = (1. / m_noNodes+ .5/(2*m_noNodes *(double)(this->m_riterations > 0 ? this->m_riterations : 1)));
-			m_noMut=(int) (nm) == 0 ? 1 : (int)(m_noMut/nm);
-			
-			for(size_t i = 0; i < m_noMut; i++)
+			std::vector<std::thread> pool;
+			pool.reserve(workers);
+			for (size_t t = 0; t < workers; t++)
 			{
-				size_t idx1 = rndSelTrsh2(g_rndTravel);
-				size_t idx2 = rndSelTrsh2(g_rndTravel); 
-		
-				
-				//int distanceBetween=distanceBetweenAnts(*m_pBestAntItt , m_BestAntToDate);
-				
-			
-					size_t swap = m_Ants[k].getCity(idx1);
-					size_t swap2 = m_Ants[k].getCity(idx2);
-					m_Ants[k].setAntCity(idx2,swap);
-					m_Ants[k].setAntCity(idx1,swap2);// = swap;
-				
-			
-		}
-		}
-		for(size_t k = 0; k < m_Ants.size(); k++)
-		{
-			size_t tourstart=m_Ants[k].getCity(0);
-			m_Ants[k].setAntCity(m_noNodes,tourstart);
-			m_pLocalSearch->three_opt_first(m_Ants[k].getAntsCityTour() , m_nnList);
-			m_Ants[k].setAntTourLength((int) this->calculatePathLength2(m_Ants[k].getAntsCityTour()));
+				pool.push_back(std::thread([this, t, workers, &seeds]()
+				{
+					for (size_t k = t; k < m_Ants.size(); k += workers)
+						runAgent(k, seeds[k]);
+				}));
+			}
+			for (size_t t = 0; t < pool.size(); t++)
+				pool[t].join();
 		}
 		m_tourStats.tourAverageTime = (m_tourTime.getElapsedTime())/  m_Ants.size();
 		m_tourTime.stopTimer();
 		updateBestSoFarPath();
-	//	m_tourStats.bestTourToDate = m_BestAntToDate.getAntsCityTour();
-	
 	}
 	virtual void update()
 	{
@@ -188,7 +177,11 @@ public:
 
 
 public:
+	// number of agents (ants) the Mutated Ant runs each iteration
+	static const size_t DEFAULT_AGENTS = 10;
+
 	CMutatedAnt(Parameters &Par, std::vector<std::vector<int> > *matrix);
+	void setThreadCount(size_t n) { m_noThreads = (n < 1) ? 1 : n; }
 	virtual ~CMutatedAnt(void);
 
 
