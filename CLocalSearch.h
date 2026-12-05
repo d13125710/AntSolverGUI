@@ -4,6 +4,7 @@
 #include <vector>
 #include <limits>       // std::numeric_limits
 #include <algorithm>    // std::random_shuffle
+#include <random>
 
 
 typedef std::vector<std::vector<int> > MatrixArrayTypeInt;
@@ -213,7 +214,7 @@ public:
 		* Check: README and gpl.txt
 		* Copyright (C) 1999 Thomas Stuetzle
 		*/
-	 std::vector<size_t> generate_random_permutation(size_t n)
+	 std::vector<size_t> generate_random_permutation(size_t n, std::mt19937 *rng = 0)
     /*
      * FUNCTION: generate a random permutation of the integers 0 .. n-1
      * INPUT: length of the array
@@ -229,7 +230,12 @@ public:
 
 		//randomPath[m_noNodes]=0;
 
-		std::random_shuffle( randomPath.begin(), randomPath.end() );
+		// with a generator of its own the caller can run several local searches at once
+		// (rand(), used by random_shuffle, is shared by every thread)
+		if (rng)
+			std::shuffle( randomPath.begin(), randomPath.end(), *rng );
+		else
+			std::random_shuffle( randomPath.begin(), randomPath.end() );
 		return randomPath;
     }
 
@@ -425,7 +431,7 @@ public:
 }
 
 
-void three_opt_first( std::vector<size_t>& tour , std::vector<std::vector<size_t> > &nn_list )
+void three_opt_first( std::vector<size_t>& tour , std::vector<std::vector<size_t> > &nn_list , std::mt19937 *rng = 0 )
 
 /*    
       FUNCTION:       3-opt the tour
@@ -493,7 +499,7 @@ void three_opt_first( std::vector<size_t>& tour , std::vector<std::vector<size_t
 	dlb[i] = FALSE;
     }
     improvement_flag = TRUE;
-    std::vector<size_t> random_vector = generate_random_permutation( n+1 );
+    std::vector<size_t> random_vector = generate_random_permutation( n+1 , rng );
 
     while ( improvement_flag ) {
 	move_value = 0;

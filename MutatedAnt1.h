@@ -30,7 +30,15 @@ class CMutatedAnt :
 	
 	size_t m_noThreads;	// worker threads used to run the agents
 
+	MatrixArrayTypeDouble m_eta;	// 1/d^beta, worked out once
+
 	size_t decisionRule(size_t k, size_t step, std::mt19937 &rng, std::vector<double> &prob);
+	size_t bestOfAll(size_t k, size_t c);
+	void mutate(std::vector<size_t> &tour, std::mt19937 &rng);
+	double heuristicValue(double tau, double eta) const
+	{
+		return (m_alpha == 1.0) ? fabs(tau) * eta : fabs(pow(tau, m_alpha)) * eta;
+	}
 	void runAgent(size_t k, unsigned int seed);
 	virtual void evaporateAllPhero()
 	{
@@ -58,6 +66,18 @@ class CMutatedAnt :
 	}
 
 public:
+	virtual void calculateHeuristicMatrix();
+
+	// every agent's tour is already 3-opt'ed in runAgent, so a second 3-opt pass
+	// ("greedy" local search) finds nothing and only costs time: skip it
+	virtual void localSearch()
+	{
+		bool greed = m_LocalSearchGreed;
+		m_LocalSearchGreed = false;
+		CAntSystem::localSearch();
+		m_LocalSearchGreed = greed;
+	}
+
 	virtual Tour getStats(){
 		m_tourStats.bestTourToDate = m_BestAntToDate.getAntsCityTour();
 		PopulateStats(m_Ants);
